@@ -201,7 +201,6 @@ WHERE NOT EXISTS (
 );
 
 -- Ensure a corresponding entry in public.users exists with role = 'admin'
--- If the trigger didn't run, insert the profile; otherwise update it to role = 'admin'
 INSERT INTO public.users (
   id,
   email,
