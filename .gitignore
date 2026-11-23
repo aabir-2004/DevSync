@@ -46,3 +46,14 @@ venv/
 
 # global skills reference
 skills/
+# --- added by backup ---
+node_modules/
+__pycache__/
+*.pyc
+.env
+.env.*
+!.env.example
+.qodo/
+.claude/
+target/
+/.venv/

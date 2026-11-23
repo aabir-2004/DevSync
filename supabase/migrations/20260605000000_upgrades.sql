@@ -1,6 +1,7 @@
 -- Migration: Upgrades for DevSync Product Finalization
 -- Date: 2026-06-05
 -- Description: Sets up bookmarks, settings, and update resources categories.
+-- NOTE: Fully idempotent — safe to re-run.
 
 -- ==========================================
 -- 1. ADD SETTINGS COLUMN TO USERS
@@ -39,15 +40,18 @@ CREATE INDEX IF NOT EXISTS bookmarks_user_idx ON public.bookmarks (user_id);
 -- Enable RLS
 ALTER TABLE public.bookmarks ENABLE ROW LEVEL SECURITY;
 
--- Bookmarks RLS Policies
+-- Bookmarks RLS Policies (idempotent)
+DROP POLICY IF EXISTS "Allow read own bookmarks" ON public.bookmarks;
 CREATE POLICY "Allow read own bookmarks" 
   ON public.bookmarks FOR SELECT 
   USING (auth.uid() = user_id);
 
+DROP POLICY IF EXISTS "Allow insert own bookmarks" ON public.bookmarks;
 CREATE POLICY "Allow insert own bookmarks" 
   ON public.bookmarks FOR INSERT 
   WITH CHECK (auth.uid() = user_id);
 
+DROP POLICY IF EXISTS "Allow delete own bookmarks" ON public.bookmarks;
 CREATE POLICY "Allow delete own bookmarks" 
   ON public.bookmarks FOR DELETE 
   USING (auth.uid() = user_id);
@@ -61,21 +65,25 @@ INSERT INTO storage.buckets (id, name, public)
 VALUES ('avatars', 'avatars', true)
 ON CONFLICT (id) DO NOTHING;
 
--- Policies for avatars bucket
+-- Policies for avatars bucket (idempotent)
+DROP POLICY IF EXISTS "Allow public read of avatars" ON storage.objects;
 CREATE POLICY "Allow public read of avatars"
 ON storage.objects FOR SELECT
 USING (bucket_id = 'avatars');
 
+DROP POLICY IF EXISTS "Allow auth users to upload avatars" ON storage.objects;
 CREATE POLICY "Allow auth users to upload avatars"
 ON storage.objects FOR INSERT
 TO authenticated
 WITH CHECK (bucket_id = 'avatars');
 
+DROP POLICY IF EXISTS "Allow users to update own avatars" ON storage.objects;
 CREATE POLICY "Allow users to update own avatars"
 ON storage.objects FOR UPDATE
 TO authenticated
 USING (bucket_id = 'avatars');
 
+DROP POLICY IF EXISTS "Allow users to delete own avatars" ON storage.objects;
 CREATE POLICY "Allow users to delete own avatars"
 ON storage.objects FOR DELETE
 TO authenticated

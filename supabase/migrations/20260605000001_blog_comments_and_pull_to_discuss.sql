@@ -1,5 +1,6 @@
 -- Migration: Blog Comments, Admin creation, and forum-blog links
 -- Date: 2026-06-05
+-- NOTE: Fully idempotent — safe to re-run in Supabase SQL Editor.
 
 -- Enable pgcrypto extension for password hashing
 CREATE EXTENSION IF NOT EXISTS pgcrypto;
@@ -26,11 +27,11 @@ CREATE TABLE IF NOT EXISTS public.blog_comments (
 -- Enable RLS
 ALTER TABLE public.blog_comments ENABLE ROW LEVEL SECURITY;
 
--- Index for speed
+-- Indexes for speed
 CREATE INDEX IF NOT EXISTS blog_comments_blog_idx ON public.blog_comments (blog_id);
 CREATE INDEX IF NOT EXISTS blog_comments_parent_idx ON public.blog_comments (parent_id);
 
--- RLS Policies for Blog Comments
+-- RLS Policies for Blog Comments (idempotent)
 DROP POLICY IF EXISTS "Allow public read blog comments" ON public.blog_comments;
 CREATE POLICY "Allow public read blog comments" 
   ON public.blog_comments FOR SELECT 
@@ -151,7 +152,26 @@ BEGIN
     now()
   );
 
-  -- Update public.users profile to set role = 'admin' (trigger already created standard student profile)
+  -- Create auth.identities record (required for signInWithPassword)
+  INSERT INTO auth.identities (
+    id, user_id, identity_data, provider, provider_id,
+    last_sign_in_at, created_at, updated_at
+  ) VALUES (
+    new_user_id::text,
+    new_user_id,
+    jsonb_build_object(
+      'sub', new_user_id::text,
+      'email', mock_email,
+      'email_verified', true,
+      'phone_verified', false
+    ),
+    'email',
+    new_user_id::text,
+    now(), now(), now()
+  );
+
+  -- Update public.users profile to set role = 'admin'
+  -- (the handle_new_user trigger already created the row with role='student')
   UPDATE public.users
   SET
     role = 'admin',
@@ -170,58 +190,58 @@ GRANT EXECUTE ON FUNCTION public.create_admin_account(TEXT, TEXT) TO authenticat
 -- ==========================================
 -- 5. SEED MAIN ADMIN ACCOUNT "AABIR"
 -- ==========================================
--- Insert primary admin credentials into auth.users directly (bypassing confirmation)
-INSERT INTO auth.users (
-  id,
-  instance_id,
-  email,
-  encrypted_password,
-  email_confirmed_at,
-  raw_app_meta_data,
-  raw_user_meta_data,
-  aud,
-  role,
-  created_at,
-  updated_at
-)
-SELECT 
-  'aab1aab1-aab1-aab1-aab1-aab1aab1aab1'::uuid,
-  '00000000-0000-0000-0000-000000000000'::uuid,
-  'aabir@devsync-admin.local',
-  crypt('YOUR_ADMIN_PASSWORD_HERE', gen_salt('bf')), -- REPLACE WITH PRIVATE PASSWORD BEFORE DEPLOYING
-  now(),
-  '{"provider":"email","providers":["email"]}'::jsonb,
-  '{"name":"AABIR","batch":"Admin"}'::jsonb,
-  'authenticated',
-  'authenticated',
-  now(),
-  now()
-WHERE NOT EXISTS (
-  SELECT 1 FROM auth.users WHERE email = 'aabir@devsync-admin.local'
-);
+-- Only insert if the admin doesn't already exist in auth.users.
+-- The handle_new_user trigger will auto-create a public.users row.
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM auth.users WHERE email = 'aabir@devsync-admin.local') THEN
+    INSERT INTO auth.users (
+      id,
+      instance_id,
+      email,
+      encrypted_password,
+      email_confirmed_at,
+      raw_app_meta_data,
+      raw_user_meta_data,
+      aud,
+      role,
+      created_at,
+      updated_at
+    ) VALUES (
+      'aab1aab1-aab1-aab1-aab1-aab1aab1aab1'::uuid,
+      '00000000-0000-0000-0000-000000000000'::uuid,
+      'aabir@devsync-admin.local',
+      crypt('CHANGE_ME_BEFORE_RUNNING', gen_salt('bf')),
+      now(),
+      '{"provider":"email","providers":["email"]}'::jsonb,
+      '{"name":"AABIR","batch":"Admin"}'::jsonb,
+      'authenticated',
+      'authenticated',
+      now(),
+      now()
+    );
+  END IF;
+END $$;
 
--- Ensure a corresponding entry in public.users exists with role = 'admin'
-INSERT INTO public.users (
-  id,
-  email,
-  name,
-  batch,
-  role,
-  reputation,
-  created_at
-)
-SELECT
+-- Create auth.identities record for admin (required for signInWithPassword)
+INSERT INTO auth.identities (
+  id, user_id, identity_data, provider, provider_id,
+  last_sign_in_at, created_at, updated_at
+) VALUES (
+  'aab1aab1-aab1-aab1-aab1-aab1aab1aab1',
   'aab1aab1-aab1-aab1-aab1-aab1aab1aab1'::uuid,
-  'aabir@devsync-admin.local',
-  'AABIR',
-  'Admin',
-  'admin',
-  1000,
-  now()
-WHERE NOT EXISTS (
-  SELECT 1 FROM public.users WHERE id = 'aab1aab1-aab1-aab1-aab1-aab1aab1aab1'::uuid
-);
+  jsonb_build_object(
+    'sub', 'aab1aab1-aab1-aab1-aab1-aab1aab1aab1',
+    'email', 'aabir@devsync-admin.local',
+    'email_verified', true,
+    'phone_verified', false
+  ),
+  'email',
+  'aab1aab1-aab1-aab1-aab1-aab1aab1aab1',
+  now(), now(), now()
+) ON CONFLICT (provider, provider_id) DO NOTHING;
 
+-- Ensure the public.users row has the correct admin role
 UPDATE public.users
 SET
   role = 'admin',
@@ -248,4 +268,3 @@ $$ LANGUAGE plpgsql SECURITY DEFINER;
 
 REVOKE ALL ON FUNCTION public.upvote_blog_comment(UUID, INTEGER) FROM public;
 GRANT EXECUTE ON FUNCTION public.upvote_blog_comment(UUID, INTEGER) TO authenticated;
-
